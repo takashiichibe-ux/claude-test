@@ -72,8 +72,10 @@
                     <b>ご利用にあたって</b>
                     <ul>
                         <li>本ツールは国税庁「申告書確認表（内国法人用）」に基づく<b>自主点検の補助</b>を目的としています。申告内容の正確性を保証するものではありません。</li>
+                        <li>PDFのテキストから別表を判別し、<b>別表間の数値照合（別表四⇔別表五(一)の検算等）を自動で行います</b>。読み取れた数値と判定根拠は各項目に表示します。<b>抽出結果は必ず原本と照合してください</b>。</li>
+                        <li>数値が抽出できない・前期データが必要・記載内容の判断が必要な項目は「<b>要手動確認</b>」として手動点検を促します（誤って「OK」にはしません）。</li>
                         <li>すべての処理はお使いのブラウザ内で完結し、<b>申告データが外部に送信されることはありません</b>。</li>
-                        <li>スキャン画像のPDF（テキスト情報なし）は自動検出・自動チェックができません。手動でご確認ください。</li>
+                        <li>スキャン画像のPDF（テキスト情報なし）は自動照合ができません。手動でご確認ください。</li>
                     </ul>
                 </div>
 
@@ -126,7 +128,7 @@
             <section id="step-3" class="step">
                 <div class="page-title-row">
                     <h2 class="page-title"><span class="title-icon">✅</span> チェックリスト</h2>
-                    <span class="page-desc">国税庁 申告書確認表に沿って点検し、各項目の結果を記録します</span>
+                    <span class="page-desc">全108項目を自動判定（別表間の数値照合を含む）。要確認・要手動確認の項目を点検します</span>
                 </div>
 
                 <div class="checklist-toolbar">
@@ -135,9 +137,17 @@
                         <div class="progress-text" id="progressText"></div>
                     </div>
                     <div class="toolbar-actions">
+                        <button class="btn btn-primary btn-sm" onclick="runAutoChecks(false)">🤖 自動チェック実行</button>
+                        <button class="btn btn-ghost btn-sm" onclick="runAutoChecks(true)" title="手動で変更した項目も含めて再判定">全件 再判定</button>
                         <label class="chk small"><input type="checkbox" id="filterUnrelated" onchange="renderChecklist()"> 未検出の別表の項目を隠す</label>
                         <button class="btn btn-ghost btn-sm" onclick="bulkSet('na')">表示中を一括「該当なし」</button>
                         <button class="btn btn-ghost btn-sm" onclick="clearAllStatus()">クリア</button>
+                    </div>
+                    <div class="legend">
+                        <span class="lg lg-ok">OK＝自動照合で問題なし</span>
+                        <span class="lg lg-warn">要確認＝不一致・要注意を検出</span>
+                        <span class="lg lg-manual">要手動確認＝PDFから自動判定不可</span>
+                        <span class="lg lg-na">該当なし</span>
                     </div>
                 </div>
 

@@ -331,6 +331,7 @@ const state = {
   files: [],            // {name,size,pages,hasText,chars,status}
   text: '',             // 全PDF結合テキスト（正規化前）
   normText: '',         // 正規化テキスト（検出用）
+  segments: { ALL: [] },// 別表ごとに区分けした行（数値照合用）
   detected: { docs:[], attach:{}, forms:[] },
   profile: {
     period: '',
@@ -342,15 +343,19 @@ const state = {
     isTekiyojogai: false, // 適用除外事業者
     isEtaxObligated: false,// 電子申告義務
   },
-  // チェック状態: status[sectionKey+'_'+idx] = {status:'',memo:''}
+  // チェック状態: status[sectionKey+'_'+idx] = {status:'',memo:'',byUser:false}
   status: {},
+  // 自動判定の詳細: autoDetail[id] = {status,text}
+  autoDetail: {},
+  autoRan: false,
 };
 
 const STATUS_LABELS = {
-  '': '未確認',
-  ok: '確認済',
+  '': '未チェック',
+  ok: 'OK',
   na: '該当なし',
-  warn: '要修正',
+  warn: '要確認',
+  manual: '要手動確認',
 };
 
 /* ====================================================================
@@ -361,7 +366,10 @@ function showStep(n) {
   document.getElementById(`step-${n}`).classList.add('active');
   document.querySelectorAll('.nav-item[data-step]').forEach(i => i.classList.remove('active'));
   document.querySelector(`.nav-item[data-step="${n}"]`)?.classList.add('active');
-  if (n === 3) renderChecklist();
+  if (n === 3) {
+    if (state.text && !state.autoRan) runAutoChecks(false);
+    else renderChecklist();
+  }
   if (n === 4) generateSummary();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -409,10 +417,12 @@ async function handleFiles(fileList) {
   }
 
   state.normText = normalize(state.text);
+  buildSegments();
   runDetection();
   renderDetection();
+  state.autoRan = false;
   document.getElementById('toStep2').disabled = state.files.length === 0;
-  setStatus(`${state.files.length}件のPDFを読み込みました。`, 'ok');
+  setStatus(`${state.files.length}件のPDFを読み込みました。「自動チェック」で照合を実行します。`, 'ok');
 }
 
 async function extractPDFText(file) {
@@ -581,17 +591,244 @@ function syncProfileToForm() {
    ==================================================================== */
 function itemId(sk, i) { return `${sk}_${i}`; }
 
-function autoEval(item) {
-  // item.auto に応じた自動判定（参考）。{status,msg} を返す
-  if (!item.auto) return null;
-  if (!state.normText) return { state:'unknown', msg:'PDF未読込のため自動判定できません' };
-  if (item.auto.startsWith('attach_')) {
-    const found = state.detected.attach[item.auto];
-    return found
-      ? { state:'found', msg:'該当書類のキーワードを検出しました' }
-      : { state:'missing', msg:'該当書類のキーワードを検出できませんでした（添付漏れの可能性／スキャンPDF）' };
+/* ====================================================================
+   数値抽出エンジン（別表間の数値照合用）
+   PDFテキストを別表ごとに区分けし、欄番号→列の値を読み取る。
+   テキスト付きPDFが前提。読み取れない場合は「要手動確認」を返す。
+   ==================================================================== */
+const SEGMENT_FORMS = [
+  ...DETECT.forms, '別表一次葉', '別表六(二)付表一', '別表七(一)付表一',
+  '貸借対照表', '損益計算書', '株主資本等変動計算書',
+];
+
+function toHalf(s) {
+  return (s || '')
+    .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/，/g, ',');
+}
+
+// 行から数値トークンを左→右の順で抽出（△▲-・( )はマイナス）
+function numbersInLine(line) {
+  const s = toHalf(line);
+  const re = /(△|▲|-|\()?\s*((?:\d{1,3}(?:,\d{3})+)|\d+)(\s*\))?/g;
+  const out = []; let m;
+  while ((m = re.exec(s))) {
+    let v = parseInt(m[2].replace(/,/g, ''), 10);
+    if (isNaN(v)) continue;
+    if (m[1] && /[△▲(\-]/.test(m[1])) v = -Math.abs(v);
+    if (m[3]) v = -Math.abs(v);
+    out.push({ value: v, raw: m[2], idx: m.index });
+  }
+  return out;
+}
+
+// テキストを別表ごとに区分け
+function buildSegments() {
+  const segs = { ALL: [] };
+  const sf = SEGMENT_FORMS.slice().sort((a, b) => normalize(b).length - normalize(a).length);
+  let cur = 'ALL';
+  for (const raw of (state.text || '').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const n = normalize(line);
+    for (const f of sf) { if (n.includes(normalize(f))) { cur = f; break; } }
+    segs.ALL.push(line);
+    (segs[cur] = segs[cur] || []).push(line);
+  }
+  state.segments = segs;
+}
+
+// 別表formの欄番号ranNoの行から、col番目（1始まり）の列の値を返す
+function getKan(form, ranNo, col) {
+  const lines = (state.segments && state.segments[form]) || [];
+  for (const line of lines) {
+    const nums = numbersInLine(line);
+    for (let k = 0; k < nums.length; k++) {
+      if (nums[k].value === ranNo && nums[k].value >= 1 && nums[k].value <= 99) {
+        const cols = nums.slice(k + 1);
+        if (cols.length >= col) return cols[col - 1].value;
+      }
+    }
   }
   return null;
+}
+
+function sumKan(form, pairs) {
+  let any = false, s = 0;
+  for (const [r, c] of pairs) { const v = getKan(form, r, c); if (v != null) { any = true; s += v; } }
+  return any ? s : null;
+}
+
+// ラベルを含む行から、最も桁の大きい数値（=金額とみなす）を返す
+function findByLabel(labels, form) {
+  const lines = (form && state.segments && state.segments[form]) || (state.segments && state.segments.ALL) || [];
+  for (const line of lines) {
+    if (labels.some(l => line.includes(l))) {
+      const nums = numbersInLine(line);
+      if (nums.length) return nums.reduce((a, b) => Math.abs(b.value) > Math.abs(a.value) ? b : a).value;
+    }
+  }
+  return null;
+}
+
+/* ---------- 判定ヘルパー ---------- */
+function V(status, text) { return { status, text }; }
+function fmt(n) { return (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString(); }
+function missForm(name) { return V('manual', `関連別表（${name}）を検出できませんでした。該当する場合は記載・添付をご確認ください。`); }
+function compareEq(a, b, la, lb) {
+  if (a == null || b == null) return V('manual', `値を自動抽出できませんでした（${la}=${fmt(a)} ／ ${lb}=${fmt(b)}）。テキスト付きPDFをご用意のうえ再実行するか、原本でご確認ください。`);
+  return a === b
+    ? V('ok', `一致：${la}（${fmt(a)}）＝ ${lb}（${fmt(b)}）。`)
+    : V('warn', `不一致：${la}（${fmt(a)}）≠ ${lb}（${fmt(b)}）。差額 ${fmt(a - b)}。原本をご確認ください。`);
+}
+
+/* ====================================================================
+   自動チェック登録（別表間の数値照合・適用判定）
+   キーは「セクションkey#項目index」
+   ==================================================================== */
+const REC_MAP = {
+  'common#0': 'etax',
+  'b1#0': 'b1_chukan', 'b1#1': 'b1_chihou', 'b1#2': 'b1_keigen',
+  'b2#1': 'b2_b3attach',
+  'b3#0': 'prioryear',
+  'b45#0': 'b45_haitou', 'b45#1': 'b45_kessan',
+  'b52#4': 'b52_41',
+  'b142#0': 'b142_10',
+  'b146#0': 'b146_5',
+  'b15#0': 'b15_teigaku',
+};
+
+const AUTO_CHECKS = {
+  etax() {
+    if (!state.profile.isEtaxObligated)
+      return V('na', '電子申告義務がある法人ではない設定のため対象外（会社情報で変更可）。');
+    return V('manual', '電子申告義務がある法人です。申告書・添付書類の全てを電子申告で提出しているか提出方法をご確認ください（PDFからは判定不可）。');
+  },
+  b1_chukan() {
+    if (!formDetected('別表一')) return missForm('別表一');
+    const v14 = getKan('別表一', 14, 1), v39 = getKan('別表一', 39, 1);
+    if (v14 != null || v39 != null)
+      return V('manual', `別表一の中間申告分を検出：14欄=${fmt(v14)} ／ 39欄=${fmt(v39)}。中間納付額と一致するか目視確認してください。`);
+    return V('manual', '別表一の14・39欄の金額を抽出できませんでした。中間申告分の記載をご確認ください。');
+  },
+  b1_chihou() {
+    const a = getKan('別表一次葉', 65, 1);
+    const b = getKan('別表六(二)', 56, 1);
+    return compareEq(a, b, '別表一次葉65欄', '別表六(二)56欄');
+  },
+  b1_keigen() {
+    if (state.profile.isOver1oku || state.profile.isTekiyojogai)
+      return V('manual', '大法人・適用除外事業者に該当します。年800万円以下の所得に軽減税率（措法15%・17%）を適用していないか確認してください。');
+    return V('na', '大法人・適用除外事業者に該当しない設定のため対象外（軽減税率の適用可）。');
+  },
+  b2_b3attach() {
+    const need = state.profile.isTokuteiDozoku || state.profile.isOver1oku;
+    const has = formDetected('別表三(一)');
+    if (need && !has) return V('warn', '特定同族会社等に該当する設定ですが、別表三(一)を検出できません。作成・添付漏れの可能性があります。');
+    if (need && has) return V('ok', '別表三(一)を検出しました（特定同族会社等に該当）。');
+    return V('na', '特定同族会社等に該当しない設定のため対象外。');
+  },
+  prioryear() {
+    return V('manual', '前事業年度の申告書が必要なため自動照合できません。前期申告書の該当欄（別表三(一)11欄等）と突合してください。');
+  },
+  b45_haitou() {
+    const a = getKan('別表四', 1, 3); // 1③ 社外流出＝配当
+    const b = findByLabel(['剰余金の配当', '利益剰余金の配当', '配当金の支払'], '株主資本等変動計算書')
+           ?? findByLabel(['剰余金の配当', '利益剰余金の配当'], null);
+    return compareEq(a, b, '別表四1③（配当）', '株主資本等変動計算書の配当額');
+  },
+  b45_kessan() {
+    const a = getKan('別表五(一)', 31, 1);   // 期首現在利益積立金額
+    const b = getKan('別表四', 52, 2);        // 所得金額 留保②
+    const c = sumKan('別表五(一)', [[27, 3], [29, 3], [30, 3]]); // 充当金・未納税の増③
+    const d = getKan('別表五(一)', 31, 4);   // 差引翌期首現在
+    if (a == null || b == null || d == null)
+      return V('manual', `検算に必要な値を抽出できませんでした（別表五(一)31①=${fmt(a)} ／ 別表四52②=${fmt(b)} ／ 別表五(一)31④=${fmt(d)}）。テキスト付きの別表四・別表五(一)をご用意のうえ再実行してください。`);
+    const lhs = a + b + (c || 0);
+    if (lhs === d)
+      return V('ok', `検算一致：別表五(一)31①(${fmt(a)})＋別表四52②(${fmt(b)})＋別表五(一)27・29・30③(${fmt(c || 0)})＝${fmt(lhs)} ＝ 別表五(一)31④(${fmt(d)})。`);
+    return V('warn', `検算不一致：左辺${fmt(lhs)}（${fmt(a)}＋${fmt(b)}＋${fmt(c || 0)}）≠ 別表五(一)31④(${fmt(d)})。差額${fmt(lhs - d)}。中間還付・適格合併・寄附修正等の特殊事情がなければ要確認。`);
+  },
+  b52_41() {
+    if (!formDetected('別表五(二)')) return missForm('別表五(二)');
+    const a = getKan('別表五(二)', 41, 1);
+    const b = findByLabel(['納税充当金', '未払法人税等', '未払法人税'], '貸借対照表')
+           ?? findByLabel(['納税充当金', '未払法人税等'], null);
+    return compareEq(a, b, '別表五(二)41欄', '貸借対照表の納税充当金等');
+  },
+  b142_10() {
+    if (!formDetected('別表十四(二)')) return missForm('別表十四(二)');
+    const a = getKan('別表十四(二)', 10, 1);
+    const x = getKan('別表五(一)', 32, 4), y = getKan('別表五(一)', 33, 4);
+    if (a == null || (x == null && y == null))
+      return V('manual', `値を抽出できませんでした（別表十四(二)10欄=${fmt(a)} ／ 別表五(一)32④=${fmt(x)} ／ 33④=${fmt(y)}）。`);
+    const s = (x || 0) + (y || 0);
+    return a === s
+      ? V('ok', `一致：別表十四(二)10欄(${fmt(a)})＝別表五(一)32④+33④(${fmt(s)})。`)
+      : V('warn', `不一致：別表十四(二)10欄(${fmt(a)})≠別表五(一)32④+33④(${fmt(s)})。差額${fmt(a - s)}。`);
+  },
+  b146_5() {
+    if (!formDetected('別表十四(六)')) return missForm('別表十四(六)');
+    const v = getKan('別表十四(六)', 5, 1);
+    if (v == null) return V('manual', '別表十四(六)5欄の金額を抽出できませんでした。');
+    return v >= 10000000
+      ? V('ok', `5欄=${fmt(v)}円（1,000万円以上）。譲渡損益調整資産の要件を満たします。`)
+      : V('warn', `5欄=${fmt(v)}円。1,000万円未満は譲渡損益調整資産に該当しない可能性があります。`);
+  },
+  b15_teigaku() {
+    const cap = parseInt(state.profile.capital || '0', 10) || 0;
+    if (cap > 10000000000)
+      return V('manual', '資本金100億円超に該当。接待飲食費の50%（9欄）を記載していないか確認してください。');
+    if (state.profile.isOver1oku)
+      return V('manual', '資本金1億円超に該当。定額控除限度額（3欄）の計算をしていないか確認してください。');
+    return V('na', '資本金1億円以下の設定のため、定額控除（年800万円）の計算が可能（本警告の対象外）。');
+  },
+};
+
+function attachVerdict(autoId) {
+  const found = state.detected.attach[autoId];
+  return found
+    ? V('ok', '添付書類のキーワードを検出しました。')
+    : V('warn', '添付書類のキーワードを検出できません。添付漏れ、または表記ゆれ・スキャンPDFの可能性があります。');
+}
+
+function defaultVerdict(it) {
+  const related = (it.forms || []).filter(f => f.startsWith('別表'));
+  if (related.length) {
+    const hit = related.filter(f => formDetected(f));
+    if (!hit.length) return V('manual', `関連別表（${related.join('・')}）が見つからないため自動判定不可。該当しなければ「該当なし」を選択してください。`);
+    return V('manual', `関連別表（${hit.join('・')}）を検出。記載内容の目視確認が必要です。`);
+  }
+  return V('manual', '記載内容の目視確認が必要な項目です（PDFからの自動判定は未対応）。');
+}
+
+function evaluateItem(sec, it, i) {
+  if (!state.text) return V('manual', 'PDF未読込のため自動判定できません。');
+  const recKey = REC_MAP[`${sec.key}#${i}`];
+  if (recKey && AUTO_CHECKS[recKey]) {
+    try { return AUTO_CHECKS[recKey](it); }
+    catch (e) { console.error(e); return V('manual', '自動判定中にエラーが発生しました。手動で確認してください。'); }
+  }
+  if (it.auto && it.auto.startsWith('attach_')) return attachVerdict(it.auto);
+  return defaultVerdict(it);
+}
+
+// 全項目に自動判定を付与（force=true で手動編集も上書き）
+function runAutoChecks(force) {
+  if (!state.text) { alert('先に Step 1 で PDF を読み込んでください。'); return; }
+  buildSegments();
+  for (const sec of CHECKLIST) {
+    sec.items.forEach((it, i) => {
+      const id = itemId(sec.key, i);
+      if (state.status[id] && state.status[id].byUser && !force) return;
+      const v = evaluateItem(sec, it, i);
+      state.autoDetail[id] = { status: v.status, text: v.text };
+      const memo = (state.status[id] && state.status[id].memo) || '';
+      state.status[id] = { status: v.status, memo, byUser: false };
+    });
+  }
+  state.autoRan = true;
+  renderChecklist();
 }
 
 function formDetected(formName) {
@@ -608,14 +845,16 @@ function renderChecklist() {
     const rows = items.map(({ it, i }) => {
       const id = itemId(sec.key, i);
       const st = state.status[id] || { status:'', memo:'' };
-      const auto = autoEval(it);
+      const ad = state.autoDetail[id];
       // 関連別表の検出状況
       const related = (it.forms || []).filter(f => f.startsWith('別表'));
       const relatedDetected = related.filter(f => formDetected(f));
       const relevance = related.length === 0 ? 'na'
         : relatedDetected.length ? 'hit' : 'miss';
       if (hideUnrelated && relevance === 'miss') return '';
-      const autoBadge = auto ? `<span class="auto-badge auto-${auto.state}">自動: ${auto.state === 'found' ? '検出' : auto.state === 'missing' ? '未検出' : '—'}</span>` : '';
+      const autoLine = ad
+        ? `<div class="ci-auto auto-${ad.status}">🤖 自動判定 <b>${escapeHtml(STATUS_LABELS[ad.status])}</b>：${escapeHtml(ad.text)}${st.byUser ? ' <span class="ovr">（手動で変更済）</span>' : ''}</div>`
+        : '';
       const formBadges = (it.forms || []).map(f => {
         const hit = formDetected(f);
         return `<span class="mini-badge ${hit ? 'mb-hit' : ''}">${escapeHtml(f)}${hit ? ' ✓' : ''}</span>`;
@@ -630,8 +869,9 @@ function renderChecklist() {
             </div>
           </div>
           <div class="ci-why">${escapeHtml(it.why)}</div>
+          ${autoLine}
           <div class="ci-foot">
-            <div class="ci-forms">${formBadges}${autoBadge}</div>
+            <div class="ci-forms">${formBadges}</div>
             <input class="ci-memo" type="text" placeholder="メモ（任意）" value="${escapeHtml(st.memo || '')}" oninput="setItemMemo('${id}', this.value)">
           </div>
         </div>`;
@@ -652,7 +892,14 @@ function renderChecklist() {
 function setItemStatus(id, s) {
   const cur = state.status[id] || { status:'', memo:'' };
   cur.status = (cur.status === s) ? '' : s;   // 同じボタンで解除
+  cur.byUser = true;                          // 手動編集を記録（自動再実行で保持）
   state.status[id] = cur;
+  // 自動判定の上書き表示を更新
+  const ad = state.autoDetail[id];
+  const autoEl = document.querySelector(`.check-item[data-id="${id}"] .ci-auto`);
+  if (autoEl && ad) {
+    autoEl.innerHTML = `🤖 自動判定 <b>${escapeHtml(STATUS_LABELS[ad.status])}</b>：${escapeHtml(ad.text)} <span class="ovr">（手動で変更済）</span>`;
+  }
   // UI更新
   const el = document.querySelector(`.check-item[data-id="${id}"]`);
   if (el) {
@@ -671,31 +918,38 @@ function setItemMemo(id, v) {
 }
 
 function totalCounts() {
-  let total = 0, ok = 0, na = 0, warn = 0;
+  let total = 0, ok = 0, na = 0, warn = 0, manual = 0, unchecked = 0;
   for (const s of CHECKLIST) {
     s.items.forEach((it, i) => {
       total++;
       const st = (state.status[itemId(s.key, i)] || {}).status;
-      if (st === 'ok') ok++; else if (st === 'na') na++; else if (st === 'warn') warn++;
+      if (st === 'ok') ok++;
+      else if (st === 'na') na++;
+      else if (st === 'warn') warn++;
+      else if (st === 'manual') manual++;
+      else unchecked++;
     });
   }
-  return { total, ok, na, warn, remaining: total - ok - na - warn };
+  return { total, ok, na, warn, manual, unchecked, remaining: unchecked };
 }
 
 function renderProgress() {
   const c = totalCounts();
-  const done = c.ok + c.na;
-  const pct = Math.round(done / c.total * 100);
+  const resolved = c.ok + c.na;          // 自動でOK・該当なしと判定／確認できた件数
+  const pct = Math.round(resolved / c.total * 100);
   const bar = document.getElementById('progressBar');
   const txt = document.getElementById('progressText');
   if (bar) bar.style.width = pct + '%';
-  if (txt) txt.textContent = `確認済 ${c.ok} / 該当なし ${c.na} / 要修正 ${c.warn} / 未確認 ${c.remaining}（全${c.total}項目・進捗 ${pct}%）`;
-  // セクションカウント
+  if (txt) txt.textContent = `OK ${c.ok} / 該当なし ${c.na} / 要確認 ${c.warn} / 要手動確認 ${c.manual} / 未チェック ${c.unchecked}（全${c.total}項目・自動解決 ${pct}%）`;
+  // セクションカウント（OK＋該当なし / 全件）
   document.querySelectorAll('.check-sec').forEach(sec => {
     const title = sec.querySelector('.cs-title span')?.textContent;
     const def = CHECKLIST.find(s => s.title === title);
     if (!def) return;
-    const det = def.items.filter((it, i) => (state.status[itemId(def.key, i)] || {}).status === 'ok').length;
+    const det = def.items.filter((it, i) => {
+      const st = (state.status[itemId(def.key, i)] || {}).status;
+      return st === 'ok' || st === 'na';
+    }).length;
     const cnt = sec.querySelector('.cs-count');
     if (cnt) cnt.textContent = `${det}/${def.items.length}`;
   });
@@ -711,6 +965,7 @@ function bulkSet(status) {
       const id = itemId(s.key, i);
       const cur = state.status[id] || { status:'', memo:'' };
       cur.status = status;
+      cur.byUser = true;
       state.status[id] = cur;
     });
   }
@@ -718,9 +973,11 @@ function bulkSet(status) {
 }
 
 function clearAllStatus() {
-  if (!confirm('全てのチェック状態とメモをクリアします。よろしいですか？')) return;
+  if (!confirm('手動の変更・メモをクリアし、自動判定をやり直します。よろしいですか？')) return;
   state.status = {};
-  renderChecklist();
+  state.autoDetail = {};
+  if (state.text) runAutoChecks(true);
+  else renderChecklist();
 }
 
 /* ====================================================================
@@ -729,40 +986,47 @@ function clearAllStatus() {
 function generateSummary() {
   const c = totalCounts();
   const box = document.getElementById('summaryBox');
-  const warns = [], remains = [], autoMiss = [];
+  if (!state.autoRan && state.text) runAutoChecks(false);
+  const warns = [], manuals = [], oks = [];
   for (const s of CHECKLIST) {
     s.items.forEach((it, i) => {
       const id = itemId(s.key, i);
       const st = (state.status[id] || {});
-      if (st.status === 'warn') warns.push({ s, it, memo: st.memo });
-      if (!st.status) remains.push({ s, it });
-      const auto = autoEval(it);
-      if (auto && auto.state === 'missing') autoMiss.push({ s, it });
+      const ad = state.autoDetail[id];
+      const row = { s, it, memo: st.memo, detail: ad && ad.text };
+      if (st.status === 'warn') warns.push(row);
+      else if (st.status === 'manual') manuals.push(row);
+      else if (st.status === 'ok' && ad) oks.push(row);
     });
   }
-  const done = c.ok + c.na;
-  const pct = Math.round(done / c.total * 100);
+  const resolved = c.ok + c.na;
+  const pct = Math.round(resolved / c.total * 100);
+  const li = w => `<li><b>[${escapeHtml(w.s.title)}]</b> ${escapeHtml(w.it.q)}${w.detail ? `<span class="sum-detail">🤖 ${escapeHtml(w.detail)}</span>` : ''}${w.memo ? `<span class="sum-memo">📝 ${escapeHtml(w.memo)}</span>` : ''}</li>`;
 
   box.innerHTML = `
+    ${!state.text ? '<p class="detect-warn">PDFが読み込まれていません。Step 1 でPDFを読み込んでから自動チェックを実行してください。</p>' : ''}
     <div class="sum-cards">
-      <div class="sum-card sc-ok"><div class="sc-n">${c.ok}</div><div>確認済</div></div>
+      <div class="sum-card sc-ok"><div class="sc-n">${c.ok}</div><div>OK</div></div>
       <div class="sum-card sc-na"><div class="sc-n">${c.na}</div><div>該当なし</div></div>
-      <div class="sum-card sc-warn"><div class="sc-n">${c.warn}</div><div>要修正</div></div>
-      <div class="sum-card sc-rem"><div class="sc-n">${c.remaining}</div><div>未確認</div></div>
+      <div class="sum-card sc-warn"><div class="sc-n">${c.warn}</div><div>要確認</div></div>
+      <div class="sum-card sc-manual"><div class="sc-n">${c.manual}</div><div>要手動確認</div></div>
+      <div class="sum-card sc-rem"><div class="sc-n">${c.unchecked}</div><div>未チェック</div></div>
     </div>
     <div class="sum-prog"><div class="sum-prog-bar" style="width:${pct}%"></div></div>
-    <p class="sum-prog-txt">進捗 ${pct}%（全${c.total}項目）</p>
+    <p class="sum-prog-txt">自動解決 ${pct}%（OK＋該当なし ${resolved} / 全${c.total}項目）</p>
 
-    ${warns.length ? `<h3 class="sum-h warn">要修正（${warns.length}件）</h3>
-      <ul class="sum-list">${warns.map(w => `<li><b>[${escapeHtml(w.s.title)}]</b> ${escapeHtml(w.it.q)}${w.memo ? `<span class="sum-memo">📝 ${escapeHtml(w.memo)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+    ${warns.length ? `<h3 class="sum-h warn">⚠ 要確認・不一致（${warns.length}件）</h3>
+      <p class="muted small">自動照合で不一致・要注意と判定された項目です。原本をご確認ください。</p>
+      <ul class="sum-list">${warns.map(li).join('')}</ul>` : '<p class="sum-done">✓ 自動照合で不一致は検出されませんでした。</p>'}
 
-    ${autoMiss.length ? `<h3 class="sum-h auto">自動チェックで未検出の添付書類（${autoMiss.length}件・参考）</h3>
-      <ul class="sum-list">${autoMiss.map(w => `<li><b>[${escapeHtml(w.s.title)}]</b> ${escapeHtml(w.it.q)}</li>`).join('')}</ul>
-      <p class="muted small">※ スキャンPDF（テキスト無し）や表記ゆれで検出できない場合があります。必ず原本でご確認ください。</p>` : ''}
+    ${manuals.length ? `<h3 class="sum-h manual">要手動確認（${manuals.length}件）</h3>
+      <p class="muted small">PDFからは自動判定できない（数値が抽出できない・前期データが必要・記載内容の判断が必要な）項目です。</p>
+      <details><summary>要手動確認の項目を表示</summary>
+      <ul class="sum-list">${manuals.map(li).join('')}</ul></details>` : ''}
 
-    ${remains.length ? `<h3 class="sum-h rem">未確認（${remains.length}件）</h3>
-      <details><summary>未確認項目を表示</summary>
-      <ul class="sum-list">${remains.map(w => `<li><b>[${escapeHtml(w.s.title)}]</b> ${escapeHtml(w.it.q)}</li>`).join('')}</ul></details>` : '<p class="sum-done">✓ すべての項目を確認しました。</p>'}
+    ${oks.length ? `<h3 class="sum-h ok">✓ 自動照合OK（${oks.length}件）</h3>
+      <details><summary>自動でOK判定した項目を表示</summary>
+      <ul class="sum-list">${oks.map(li).join('')}</ul></details>` : ''}
   `;
 }
 
@@ -775,11 +1039,15 @@ function buildReportHTML() {
   let sections = '';
   for (const s of CHECKLIST) {
     const rows = s.items.map((it, i) => {
-      const st = (state.status[itemId(s.key, i)] || {});
+      const id = itemId(s.key, i);
+      const st = (state.status[id] || {});
+      const ad = state.autoDetail[id];
       const label = STATUS_LABELS[st.status || ''];
-      const cls = st.status === 'warn' ? 'r-warn' : st.status === 'ok' ? 'r-ok' : st.status === 'na' ? 'r-na' : 'r-rem';
+      const cls = st.status === 'warn' ? 'r-warn' : st.status === 'ok' ? 'r-ok'
+        : st.status === 'na' ? 'r-na' : st.status === 'manual' ? 'r-manual' : 'r-rem';
+      const detail = ad ? `<br><span class="auto">🤖 ${escapeHtml(ad.text)}</span>` : '';
       return `<tr class="${cls}">
-        <td>${escapeHtml(it.q)}${st.memo ? `<br><span class="memo">📝 ${escapeHtml(st.memo)}</span>` : ''}</td>
+        <td>${escapeHtml(it.q)}${detail}${st.memo ? `<br><span class="memo">📝 ${escapeHtml(st.memo)}</span>` : ''}</td>
         <td class="st">${label}</td></tr>`;
     }).join('');
     sections += `<h2>${escapeHtml(s.title)}</h2>
@@ -796,7 +1064,7 @@ function buildReportHTML() {
       <tr><td>検出した別表</td><td>${state.detected.forms.map(escapeHtml).join('、') || '—'}</td></tr>
     </table>
     <div class="summary-box">
-      <b>集計</b>：確認済 ${c.ok} ／ 該当なし ${c.na} ／ 要修正 ${c.warn} ／ 未確認 ${c.remaining}（全 ${c.total} 項目）
+      <b>集計</b>：OK ${c.ok} ／ 該当なし ${c.na} ／ 要確認 ${c.warn} ／ 要手動確認 ${c.manual} ／ 未チェック ${c.unchecked}（全 ${c.total} 項目）
     </div>
     ${sections}
     <p class="disclaimer">※ 本チェック結果は自主点検を補助するものであり、申告内容の正確性を保証するものではありません。最終的な確認は申告者の責任において行ってください。本ツールは国税庁の確認表を基に作成した非公式のものです。</p>
@@ -824,8 +1092,17 @@ function downloadJSON() {
   };
   for (const s of CHECKLIST) {
     s.items.forEach((it, i) => {
-      const st = (state.status[itemId(s.key, i)] || {});
-      data.results.push({ section: s.title, q: it.q, status: STATUS_LABELS[st.status || ''], memo: st.memo || '' });
+      const id = itemId(s.key, i);
+      const st = (state.status[id] || {});
+      const ad = state.autoDetail[id];
+      data.results.push({
+        section: s.title, q: it.q,
+        status: STATUS_LABELS[st.status || ''],
+        autoVerdict: ad ? STATUS_LABELS[ad.status] : null,
+        autoDetail: ad ? ad.text : null,
+        editedByUser: !!st.byUser,
+        memo: st.memo || '',
+      });
     });
   }
   downloadFile(`申告書チェック_${nowStamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
@@ -847,8 +1124,10 @@ function reportCSS() {
   .r-warn td.st{color:#dc2626;font-weight:700;} .r-warn td:first-child{background:#fef2f2;}
   .r-ok td.st{color:#16a34a;font-weight:700;}
   .r-na td.st{color:#64748b;}
-  .r-rem td.st{color:#b45309;}
+  .r-manual td.st{color:#b45309;}
+  .r-rem td.st{color:#9ca3af;}
   .memo{color:#6d28d9;font-size:.8rem;}
+  .auto{color:#0e7490;font-size:.78rem;display:inline-block;margin-top:3px;}
   .disclaimer{margin-top:20px;font-size:.78rem;color:#6b7280;border-top:1px solid #e5e7eb;padding-top:10px;}
   @media print{body{background:#fff;}.wrap{margin:0;padding:0;}}
   `;

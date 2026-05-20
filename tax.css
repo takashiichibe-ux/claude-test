@@ -187,6 +187,24 @@ body {
 .check-item.state-ok { border-left-color: var(--green); background: #f6fdf9; }
 .check-item.state-na { border-left-color: var(--text-muted); background: #f8fafc; }
 .check-item.state-warn { border-left-color: var(--red); background: #fff7f7; }
+.check-item.state-manual { border-left-color: var(--yellow); background: #fffdf5; }
+
+/* 自動判定の根拠表示 */
+.ci-auto { margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-size: 0.82rem; line-height: 1.55; border: 1px solid transparent; }
+.ci-auto b { font-weight: 700; }
+.ci-auto.auto-ok { background: var(--green-light); color: #166534; border-color: #bbf7d0; }
+.ci-auto.auto-warn { background: var(--red-light); color: #991b1b; border-color: #fecaca; }
+.ci-auto.auto-na { background: #f1f5f9; color: var(--text-light); border-color: #e2e8f0; }
+.ci-auto.auto-manual { background: var(--yellow-light); color: #854d0e; border-color: #fde68a; }
+.ci-auto .ovr { color: var(--purple); font-weight: 700; }
+
+/* 凡例 */
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lg { font-size: 0.72rem; padding: 2px 8px; border-radius: 8px; border: 1px solid; }
+.lg-ok { background: var(--green-light); color: #166534; border-color: #bbf7d0; }
+.lg-warn { background: var(--red-light); color: #991b1b; border-color: #fecaca; }
+.lg-manual { background: var(--yellow-light); color: #854d0e; border-color: #fde68a; }
+.lg-na { background: #f1f5f9; color: var(--text-light); border-color: #e2e8f0; }
 .ci-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
 .ci-q { font-size: 0.92rem; font-weight: 600; line-height: 1.55; flex: 1; }
 .ci-why { font-size: 0.82rem; color: var(--text-light); margin-top: 8px; line-height: 1.6; }
@@ -209,23 +227,27 @@ body {
 .ci-memo:focus { outline: none; border-color: var(--primary); }
 
 /* Summary */
-.sum-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+.sum-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 18px; }
 .sum-card { border-radius: 10px; padding: 16px; text-align: center; border: 1px solid var(--border); }
 .sum-card .sc-n { font-size: 1.8rem; font-weight: 800; line-height: 1; margin-bottom: 6px; }
 .sc-ok { background: var(--green-light); } .sc-ok .sc-n { color: var(--green); }
 .sc-na { background: #f8fafc; } .sc-na .sc-n { color: var(--text-muted); }
 .sc-warn { background: var(--red-light); } .sc-warn .sc-n { color: var(--red); }
-.sc-rem { background: var(--yellow-light); } .sc-rem .sc-n { color: var(--yellow); }
+.sc-manual { background: var(--yellow-light); } .sc-manual .sc-n { color: var(--yellow); }
+.sc-rem { background: #f1f5f9; } .sc-rem .sc-n { color: var(--text-muted); }
 .sum-prog { height: 12px; background: #e2e8f0; border-radius: 6px; overflow: hidden; }
 .sum-prog-bar { height: 100%; background: linear-gradient(90deg, var(--primary), var(--green)); }
 .sum-prog-txt { text-align: center; font-size: 0.82rem; color: var(--text-light); margin: 6px 0 16px; }
 .sum-h { font-size: 0.95rem; margin: 18px 0 8px; padding-left: 10px; border-left: 4px solid; }
 .sum-h.warn { color: var(--red); border-color: var(--red); }
+.sum-h.manual { color: #854d0e; border-color: var(--yellow); }
+.sum-h.ok { color: var(--green); border-color: var(--green); }
 .sum-h.auto { color: #9a3412; border-color: var(--orange); }
 .sum-h.rem { color: var(--yellow); border-color: var(--yellow); }
 .sum-list { margin: 0 0 8px 0; list-style: none; }
 .sum-list li { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; font-size: 0.85rem; line-height: 1.5; }
 .sum-list li b { color: var(--primary-dark); }
+.sum-detail { display: block; color: #0e7490; font-size: 0.8rem; margin-top: 4px; }
 .sum-memo { display: block; color: var(--purple); font-size: 0.8rem; margin-top: 4px; }
 .sum-done { color: var(--green); font-weight: 600; padding: 12px; background: var(--green-light); border-radius: 8px; }
 details summary { cursor: pointer; font-size: 0.85rem; color: var(--text-light); margin-bottom: 8px; }
