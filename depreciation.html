@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>減価償却検証工房 - 法人税法 償却不足額チェッカー</title>
+    <link rel="stylesheet" href="depreciation.css">
+</head>
+<body>
+    <div class="app-container">
+        <nav class="sidebar">
+            <div class="sidebar-header">
+                <h1 class="logo">減価償却検証工房</h1>
+                <span class="logo-sub">法人税法 償却限度額・償却不足額チェッカー</span>
+            </div>
+            <div class="nav-list">
+                <a class="nav-item active" data-step="1" onclick="showStep(1)">
+                    <span class="nav-icon">📥</span> 1. 設定・CSV取込
+                </a>
+                <a class="nav-item" data-step="2" onclick="showStep(2)">
+                    <span class="nav-icon">📋</span> 2. 資産一覧
+                </a>
+                <a class="nav-item" data-step="3" onclick="showStep(3)">
+                    <span class="nav-icon">✅</span> 3. 検証結果
+                </a>
+                <a class="nav-item" data-step="4" onclick="showStep(4)">
+                    <span class="nav-icon">📖</span> 4. 使い方・計算前提
+                </a>
+                <a class="nav-item nav-ext" href="tax.html">
+                    <span class="nav-icon">✅</span> 申告書チェック工房へ ↗
+                </a>
+                <a class="nav-item nav-ext" href="index.html">
+                    <span class="nav-icon">📎</span> PDF工房へ ↗
+                </a>
+            </div>
+            <div class="sidebar-footer">
+                <span>オフライン動作・ブラウザ内で完結</span>
+                <span>資産データは外部に送信されません</span>
+            </div>
+        </nav>
+
+        <main class="main-content">
+
+            <!-- Step 1: 設定・CSV取込 -->
+            <section id="step-1" class="step active">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📥</span> 設定・CSV取込</h2>
+                    <span class="page-desc">当期の事業年度を設定し、固定資産台帳CSVを読み込みます</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">⚙️ 当期事業年度</h3>
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label>事業年度 開始日</label>
+                            <input type="date" id="fyStart">
+                        </div>
+                        <div class="form-field">
+                            <label>事業年度 終了日(決算日)</label>
+                            <input type="date" id="fyEnd">
+                        </div>
+                        <div class="form-field">
+                            <label>判定許容差(円)</label>
+                            <select id="tolerance">
+                                <option value="0">0円 (厳密)</option>
+                                <option value="1">1円</option>
+                                <option value="100" selected>100円 (端数処理差を許容)</option>
+                                <option value="1000">1,000円</option>
+                            </select>
+                        </div>
+                    </div>
+                    <p class="hint">過去の事業年度はすべて12ヶ月(決算期変更なし)として遡って計算します。</p>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">📄 固定資産台帳CSVの取込</h3>
+                    <div class="drop-zone" id="dropZone">
+                        <div class="drop-zone-content">
+                            <div class="drop-icon">📁</div>
+                            <p>ここに固定資産台帳のCSVファイルをドラッグ＆ドロップ</p>
+                            <p class="drop-sub">またはクリックして選択(UTF-8 / Shift_JIS 自動判別・Excel保存のCSVも可)</p>
+                        </div>
+                        <input type="file" id="fileInput" accept=".csv,.txt" style="display:none">
+                    </div>
+                    <div class="import-status" id="importStatus"></div>
+                    <div class="csv-help">
+                        <p><strong>必須列:</strong> 償却方法 / 耐用年数 / 取得価額 / 取得日 / 事業供用日(「事業共用日」でも可)</p>
+                        <p><strong>任意列:</strong> 資産名称 / 資産の種類 / 期首帳簿価額 / 当期償却額 / 期末帳簿価額
+                           <span class="hint-inline">※ 実績(帳簿価額・償却額)を入れると不足額・超過額の判定ができます</span></p>
+                        <button class="btn btn-outline" onclick="downloadTemplate()">📥 CSVテンプレートをダウンロード</button>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">📋 貼り付けで取込(Excelからコピーした場合はCSV形式で)</h3>
+                    <textarea id="pasteArea" rows="5" placeholder="資産名称,資産の種類,償却方法,耐用年数,取得価額,取得日,事業供用日,期首帳簿価額,当期償却額,期末帳簿価額&#10;本社建物,建物,定額法,38,60000000,2016/10/21,2016/11/1,46365000,1620000,44745000"></textarea>
+                    <div class="action-inline">
+                        <button class="btn btn-primary" onclick="importPasted()">貼り付けデータを取込</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Step 2: 資産一覧 -->
+            <section id="step-2" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📋</span> 資産一覧</h2>
+                    <span class="page-desc">取り込んだ資産の確認・手入力での追加(現在 <span id="assetCount">0</span> 件)</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">➕ 資産を手入力で追加</h3>
+                    <div class="form-grid form-grid-narrow">
+                        <div class="form-field"><label>資産名称</label><input type="text" id="mName" placeholder="例: 営業車両1号"></div>
+                        <div class="form-field"><label>資産の種類</label>
+                            <select id="mKind">
+                                <option>建物</option><option>建物附属設備</option><option>構築物</option>
+                                <option>機械装置</option><option>車両運搬具</option><option>工具器具備品</option>
+                                <option>ソフトウェア</option><option>その他</option>
+                            </select>
+                        </div>
+                        <div class="form-field"><label>償却方法</label>
+                            <select id="mMethod">
+                                <option>定額法</option><option>定率法</option>
+                                <option>旧定額法</option><option>旧定率法</option><option>200%定率法</option>
+                            </select>
+                        </div>
+                        <div class="form-field"><label>耐用年数 <em>必須</em></label><input type="number" id="mLife" min="2" max="100" placeholder="例: 6"></div>
+                        <div class="form-field"><label>取得価額 <em>必須</em></label><input type="text" id="mCost" placeholder="例: 3,000,000"></div>
+                        <div class="form-field"><label>取得日 <em>必須</em></label><input type="text" id="mAcq" placeholder="例: 2023/2/15 / R5.2.15"></div>
+                        <div class="form-field"><label>事業供用日 <em>必須</em></label><input type="text" id="mService" placeholder="例: 2023/3/1"></div>
+                        <div class="form-field"><label>期首帳簿価額</label><input type="text" id="mBookStart" placeholder="任意"></div>
+                        <div class="form-field"><label>当期償却額</label><input type="text" id="mDep" placeholder="任意"></div>
+                        <div class="form-field"><label>期末帳簿価額</label><input type="text" id="mBookEnd" placeholder="任意"></div>
+                    </div>
+                    <div class="action-inline">
+                        <button class="btn btn-primary" onclick="addManualAsset()">追加</button>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">🗂 取込済み資産</h3>
+                    <div class="table-scroll">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>No</th><th>資産名称</th><th>種類</th><th>償却方法</th><th>耐用<br>年数</th>
+                                    <th>取得価額</th><th>取得日</th><th>事業供用日</th>
+                                    <th>期首帳簿価額</th><th>当期償却額</th><th>期末帳簿価額</th><th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="assetTbody"></tbody>
+                        </table>
+                    </div>
+                    <p id="assetEmpty" class="empty-note">まだ資産がありません。「1. 設定・CSV取込」からCSVを読み込むか、上のフォームで追加してください。</p>
+                    <div class="action-inline">
+                        <button class="btn btn-outline" onclick="clearAssets()">全件クリア</button>
+                        <button class="btn btn-primary" onclick="showStep(3)">検証を実行 →</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Step 3: 検証結果 -->
+            <section id="step-3" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">✅</span> 検証結果</h2>
+                    <span class="page-desc" id="fyLabel"></span>
+                </div>
+
+                <div class="alert-warn" id="resultWarn" style="display:none"></div>
+
+                <div class="summary-grid">
+                    <div class="summary-card"><div class="summary-num" id="sumTotal">0</div><div class="summary-label">検証資産数</div></div>
+                    <div class="summary-card sc-ok"><div class="summary-num" id="sumOk">0</div><div class="summary-label">適正</div></div>
+                    <div class="summary-card sc-short"><div class="summary-num" id="sumShort">0</div><div class="summary-label">償却不足あり</div></div>
+                    <div class="summary-card sc-excess"><div class="summary-num" id="sumExcess">0</div><div class="summary-label">償却超過あり</div></div>
+                    <div class="summary-card sc-na"><div class="summary-num" id="sumNa">0</div><div class="summary-label">判定不能・対象外</div></div>
+                </div>
+                <div class="summary-grid summary-grid-amounts">
+                    <div class="summary-card sc-short"><div class="summary-amount" id="sumShortCur">0 円</div><div class="summary-label">当期償却不足額 合計</div></div>
+                    <div class="summary-card sc-short"><div class="summary-amount" id="sumShortCum">0 円</div><div class="summary-label">累積償却不足額 合計(理論簿価との差)</div></div>
+                    <div class="summary-card sc-excess"><div class="summary-amount" id="sumExcessAmt">0 円</div><div class="summary-label">当期償却超過額 合計(損金不算入額)</div></div>
+                </div>
+
+                <div class="content-card">
+                    <div class="card-head-row">
+                        <h3 class="card-section-title">🔍 資産別検証結果</h3>
+                        <div>
+                            <button class="btn btn-outline" onclick="rerunVerification()">再計算</button>
+                            <button class="btn btn-primary" onclick="exportResults()">📤 結果をCSV出力</button>
+                        </div>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="data-table result-table">
+                            <thead>
+                                <tr>
+                                    <th>No</th><th>資産名称</th><th>適用償却方法</th><th>耐用<br>年数</th><th>取得価額</th><th>事業供用日</th>
+                                    <th>当期償却<br>限度額</th><th>当期償却額<br>(実績)</th>
+                                    <th>当期<br>不足額</th><th>当期<br>超過額</th>
+                                    <th>理論期末<br>帳簿価額</th><th>実際期末<br>帳簿価額</th><th>累積<br>不足額</th>
+                                    <th>判定</th><th>明細</th>
+                                </tr>
+                            </thead>
+                            <tbody id="resultTbody"></tbody>
+                        </table>
+                    </div>
+                    <p id="resultEmpty" class="empty-note">検証対象の資産がありません。</p>
+                </div>
+            </section>
+
+            <!-- Step 4: 使い方・計算前提 -->
+            <section id="step-4" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📖</span> 使い方・計算前提</h2>
+                    <span class="page-desc">検証ロジックと制限事項</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">🔎 何を検証するか</h3>
+                    <ul class="doc-list">
+                        <li><strong>当期償却不足額</strong> … 法人税法上の当期償却限度額 −(マイナス)当期償却額(実績)。プラスなら償却不足(その分だけ当期の損金計上が過少)です。</li>
+                        <li><strong>当期償却超過額</strong> … 当期償却額(実績)が限度額を超えている金額。損金不算入となり別表四・別表十六での調整が必要です。</li>
+                        <li><strong>累積償却不足額</strong> … 供用開始から毎期限度額いっぱい償却した場合の「理論期末帳簿価額」と実際の期末帳簿価額との差。プラスなら過年度からの償却不足が累積しています。</li>
+                        <li><strong>整合性チェック</strong> … 償却方法と取得日の整合(旧法/新法、250%/200%)、建物・建物附属設備・構築物・無形固定資産に対する定率法選定の可否 など。</li>
+                    </ul>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">🧮 計算方法(法人税法・耐用年数省令に基づく)</h3>
+                    <ul class="doc-list">
+                        <li><strong>定額法</strong>(H19.4.1以後取得) … 取得価額 × 定額法償却率(別表第八)。備忘価額1円まで償却。</li>
+                        <li><strong>定率法</strong> … 期首帳簿価額 × 償却率。調整前償却額が償却保証額(取得価額×保証率)を下回る年度からは、改定取得価額 × 改定償却率で均等償却。H19.4.1〜H24.3.31取得は250%定率法(別表第九)、H24.4.1以後取得は200%定率法(別表第十)を自動適用。備忘価額1円。</li>
+                        <li><strong>旧定額法</strong>(H19.3.31以前取得) … 取得価額×90% × 旧定額法償却率(別表第七)。取得価額の95%到達後は、翌年度から5年間で備忘価額1円まで均等償却。</li>
+                        <li><strong>旧定率法</strong>(H19.3.31以前取得) … 期首帳簿価額 × 旧定率法償却率(別表第七)。95%到達後は同様に5年均等償却。</li>
+                        <li><strong>期中供用</strong> … 事業供用日の属する事業年度は月数按分(暦により計算し1月未満切上げ)。</li>
+                        <li><strong>端数処理</strong> … 償却限度額は円未満切捨て。実務の端数処理差を吸収するため「判定許容差」(既定100円)以内の差異は適正と判定します。</li>
+                        <li><strong>償却率等</strong> … 減価償却資産の耐用年数等に関する省令(昭和40年大蔵省令第15号)別表第七〜第十の法定値(耐用年数2〜100年)を内蔵。</li>
+                        <li><strong>期首帳簿価額が理論値と乖離している場合</strong> … 当期償却限度額は入力された期首帳簿価額を基礎に再計算します(償却不足の切捨て後の簿価を基礎とする取扱いに対応)。</li>
+                    </ul>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">⚠️ 制限事項(対応していないもの)</h3>
+                    <ul class="doc-list">
+                        <li>過去の事業年度はすべて12ヶ月として計算します(設立初年度・決算期変更・仮決算などの変則決算期には未対応)。</li>
+                        <li>資本的支出、圧縮記帳、特別償却・割増償却、増加償却、陳腐化償却、堅牢な建物等の格別な取扱いには未対応です。</li>
+                        <li>少額減価償却資産(30万円未満の即時償却)・一括償却資産(3年均等)は対象外です。通常の償却資産として計算されます。</li>
+                        <li>中古資産の見積耐用年数は、CSVに記載された耐用年数をそのまま使用します。</li>
+                        <li>過年度に償却超過額がある資産の税務上の帳簿価額(会計簿価＋償却超過額)の引継ぎ計算は簡便化しています。</li>
+                        <li>本ツールは自主点検の補助を目的としたものです。申告にあたっては別表十六等により正式に計算・確認してください。</li>
+                    </ul>
+                </div>
+            </section>
+        </main>
+    </div>
+    <script src="depreciation.js"></script>
+</body>
+</html>
