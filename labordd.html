@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>労務DD工房 - 労務デューデリジェンス支援ツール</title>
+    <link rel="stylesheet" href="labordd.css">
+</head>
+<body>
+    <div class="app-container">
+        <nav class="sidebar">
+            <div class="sidebar-header">
+                <h1 class="logo">労務DD工房</h1>
+                <span class="logo-sub">労務デューデリジェンス支援ツール</span>
+            </div>
+            <div class="nav-list">
+                <a class="nav-item active" data-step="1" onclick="showStep(1)">
+                    <span class="nav-icon">🏢</span> 1. 案件設定
+                </a>
+                <a class="nav-item" data-step="2" onclick="showStep(2)">
+                    <span class="nav-icon">📋</span> 2. 資料準備リスト
+                </a>
+                <a class="nav-item" data-step="3" onclick="showStep(3)">
+                    <span class="nav-icon">📥</span> 3. 回収状況
+                </a>
+                <a class="nav-item" data-step="4" onclick="showStep(4)">
+                    <span class="nav-icon">❓</span> 4. 質問事項一覧
+                </a>
+                <a class="nav-item" data-step="5" onclick="showStep(5)">
+                    <span class="nav-icon">💾</span> 5. データ管理
+                </a>
+                <a class="nav-item nav-ext" href="index.html">
+                    <span class="nav-icon">📎</span> PDF工房へ ↗
+                </a>
+                <a class="nav-item nav-ext2" href="finance.html">
+                    <span class="nav-icon">📊</span> 経営分析工房へ ↗
+                </a>
+            </div>
+            <div class="sidebar-footer">
+                <span>オフライン動作・ブラウザ内で完結</span>
+                <span>入力データは外部に送信されません</span>
+            </div>
+        </nav>
+
+        <main class="main-content">
+
+            <!-- Step 1: 案件設定 -->
+            <section id="step-1" class="step active">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">🏢</span> 案件設定</h2>
+                    <span class="page-desc">対象会社・スケジュールを設定して労務DDを開始</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">📌 案件情報</h3>
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label>対象会社名</label>
+                            <input type="text" id="pjCompany" placeholder="株式会社○○（売手側・対象会社）">
+                        </div>
+                        <div class="form-field">
+                            <label>案件名・プロジェクト名</label>
+                            <input type="text" id="pjName" placeholder="例：Project ABC 労務DD">
+                        </div>
+                        <div class="form-field">
+                            <label>DD実施者（担当）</label>
+                            <input type="text" id="pjStaff" placeholder="例：社会保険労務士 ○○">
+                        </div>
+                        <div class="form-field">
+                            <label>先方窓口</label>
+                            <input type="text" id="pjContact" placeholder="例：管理部 ○○様">
+                        </div>
+                        <div class="form-field">
+                            <label>基準日</label>
+                            <input type="date" id="pjBaseDate">
+                        </div>
+                        <div class="form-field">
+                            <label>資料提出期限</label>
+                            <input type="date" id="pjDueDate">
+                        </div>
+                    </div>
+                    <div class="form-field" style="margin-top:16px">
+                        <label>メモ（スコープ・留意点など）</label>
+                        <textarea id="pjMemo" rows="3" placeholder="例：対象期間は直近3年分。パート・アルバイト含む全雇用形態が対象。"></textarea>
+                    </div>
+                    <p class="hint">入力内容は自動保存されます（このブラウザ内のみ）。</p>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">📈 進捗サマリー</h3>
+                    <div class="dash-grid" id="dashGrid"></div>
+                    <div class="dash-progress-wrap">
+                        <div class="dash-progress-label">
+                            <span>資料回収の進捗</span>
+                            <span id="dashDocPct">0%</span>
+                        </div>
+                        <div class="progress-bar"><div class="progress-fill" id="dashDocBar"></div></div>
+                        <div class="dash-progress-label" style="margin-top:14px">
+                            <span>質問事項のクローズ率</span>
+                            <span id="dashQaPct">0%</span>
+                        </div>
+                        <div class="progress-bar"><div class="progress-fill qa" id="dashQaBar"></div></div>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">🧭 使い方の流れ</h3>
+                    <ol class="flow-list">
+                        <li><b>資料準備リスト</b>で依頼する資料を選び、依頼文を作成して先方へ送付</li>
+                        <li><b>回収状況</b>で受領した資料のステータス・受領日を記録して進捗管理</li>
+                        <li>資料を確認して出てきた疑問点を<b>質問事項一覧</b>に登録し、質問状を送付</li>
+                        <li>回答を受領したら記録し、必要に応じて再質問 → 全件クローズでDD完了へ</li>
+                    </ol>
+                </div>
+            </section>
+
+            <!-- Step 2: 資料準備リスト -->
+            <section id="step-2" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📋</span> 資料準備リスト</h2>
+                    <span class="page-desc">依頼する資料を選択して、先方に送る依頼文を作成</span>
+                </div>
+
+                <div class="content-card">
+                    <div class="toolbar">
+                        <button class="btn btn-sub" onclick="setAllDocsTarget(true)">全て対象にする</button>
+                        <button class="btn btn-sub" onclick="setAllDocsTarget(false)">全て対象外にする</button>
+                        <button class="btn btn-sub" onclick="resetDocsToDefault()">標準リストに戻す</button>
+                        <span class="toolbar-spacer"></span>
+                        <button class="btn btn-sub" onclick="exportDocsCsv()">📄 CSV出力</button>
+                    </div>
+                    <div id="docListEditor"></div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">➕ 資料を追加</h3>
+                    <div class="add-row">
+                        <select id="addDocCat"></select>
+                        <input type="text" id="addDocName" placeholder="資料名（例：固定残業代の運用がわかる資料）">
+                        <input type="text" id="addDocNote" placeholder="備考・対象期間など（任意）">
+                        <button class="btn btn-primary" onclick="addDocItem()">追加</button>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">✉️ 依頼文の作成 <span class="card-section-desc">対象の資料からメール文面を自動生成</span></h3>
+                    <div class="toolbar">
+                        <button class="btn btn-primary" onclick="generateRequestLetter()">依頼文を生成</button>
+                        <button class="btn btn-sub" onclick="copyText('requestLetter')">📋 コピー</button>
+                        <button class="btn btn-sub" onclick="printRequestList()">🖨️ 依頼リストを印刷</button>
+                        <button class="btn btn-sub" onclick="markAllRequested()">生成した資料を「依頼済」にする</button>
+                    </div>
+                    <textarea id="requestLetter" rows="16" placeholder="「依頼文を生成」を押すと、案件情報と対象資料からメール文面を作成します。編集してからコピーできます。"></textarea>
+                </div>
+            </section>
+
+            <!-- Step 3: 回収状況 -->
+            <section id="step-3" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📥</span> 回収状況</h2>
+                    <span class="page-desc">資料ごとの受領状況・受領日・メモを記録</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">📈 カテゴリ別の回収進捗</h3>
+                    <div id="catProgress"></div>
+                </div>
+
+                <div class="content-card">
+                    <div class="toolbar">
+                        <select id="filterCat" onchange="renderCollection()"></select>
+                        <select id="filterStatus" onchange="renderCollection()">
+                            <option value="">すべてのステータス</option>
+                            <option value="未依頼">未依頼</option>
+                            <option value="依頼済">依頼済</option>
+                            <option value="一部受領">一部受領</option>
+                            <option value="受領済">受領済</option>
+                            <option value="対象外">対象外</option>
+                        </select>
+                        <span class="toolbar-spacer"></span>
+                        <button class="btn btn-sub" onclick="exportCollectionCsv()">📄 CSV出力</button>
+                        <button class="btn btn-sub" onclick="printSection(3)">🖨️ 印刷</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table" id="collectionTable">
+                            <thead>
+                                <tr>
+                                    <th style="width:110px">カテゴリ</th>
+                                    <th>資料名</th>
+                                    <th style="width:110px">ステータス</th>
+                                    <th style="width:130px">依頼日</th>
+                                    <th style="width:130px">受領日</th>
+                                    <th style="width:220px">メモ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="collectionBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Step 4: 質問事項一覧 -->
+            <section id="step-4" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">❓</span> 質問事項一覧</h2>
+                    <span class="page-desc">資料確認で出てきた質問と回答のやり取りを管理</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">➕ 質問を追加</h3>
+                    <div class="qa-add-grid">
+                        <select id="qaAddCat"></select>
+                        <select id="qaAddPriority">
+                            <option value="高">重要度：高</option>
+                            <option value="中" selected>重要度：中</option>
+                            <option value="低">重要度：低</option>
+                        </select>
+                        <textarea id="qaAddText" rows="2" placeholder="質問内容（例：36協定の特別条項の発動実績と、その際の手続きについてご教示ください）"></textarea>
+                        <button class="btn btn-primary" onclick="addQuestion()">追加</button>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <div class="toolbar">
+                        <select id="qaFilterStatus" onchange="renderQuestions()">
+                            <option value="">すべてのステータス</option>
+                            <option value="下書き">下書き</option>
+                            <option value="送付済">送付済（回答待ち）</option>
+                            <option value="回答受領">回答受領</option>
+                            <option value="再質問">再質問中</option>
+                            <option value="クローズ">クローズ</option>
+                        </select>
+                        <span class="toolbar-spacer"></span>
+                        <button class="btn btn-sub" onclick="exportQaCsv()">📄 CSV出力</button>
+                        <button class="btn btn-sub" onclick="printSection(4)">🖨️ 印刷</button>
+                    </div>
+                    <div id="qaList"></div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">✉️ 質問状の作成 <span class="card-section-desc">「下書き」の質問からメール文面を自動生成</span></h3>
+                    <div class="toolbar">
+                        <button class="btn btn-primary" onclick="generateQaLetter()">質問状を生成</button>
+                        <button class="btn btn-sub" onclick="copyText('qaLetter')">📋 コピー</button>
+                        <button class="btn btn-sub" onclick="markDraftsSent()">下書きを「送付済」にする</button>
+                    </div>
+                    <textarea id="qaLetter" rows="14" placeholder="「質問状を生成」を押すと、下書き状態の質問からメール文面を作成します。"></textarea>
+                </div>
+            </section>
+
+            <!-- Step 5: データ管理 -->
+            <section id="step-5" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">💾</span> データ管理</h2>
+                    <span class="page-desc">案件データのバックアップ・引き継ぎ</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">📤 エクスポート / 📥 インポート</h3>
+                    <p class="hint" style="margin:0 0 14px">案件情報・資料リスト・回収状況・質問事項をまとめてJSONファイルに保存できます。別のPCやブラウザへの引き継ぎに使えます。</p>
+                    <div class="toolbar">
+                        <button class="btn btn-primary" onclick="exportJson()">JSONをダウンロード</button>
+                        <button class="btn btn-sub" onclick="document.getElementById('importFile').click()">JSONを読み込む</button>
+                        <input type="file" id="importFile" accept=".json" style="display:none" onchange="importJson(this)">
+                    </div>
+                    <div class="drop-status" id="ioStatus"></div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">🗑️ データの初期化</h3>
+                    <p class="hint" style="margin:0 0 14px">この案件のデータをすべて削除して初期状態に戻します。必要ならエクスポートしてから実行してください。</p>
+                    <button class="btn btn-danger" onclick="resetAll()">すべてのデータを削除</button>
+                </div>
+            </section>
+
+            <!-- 印刷用 -->
+            <div id="printArea" class="print-only"></div>
+        </main>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <script src="labordd.js"></script>
+</body>
+</html>
