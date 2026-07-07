@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>融資支援工房 - 事業計画書 & 資金繰り表ジェネレーター</title>
+    <link rel="stylesheet" href="loan.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="app-container">
+        <nav class="sidebar">
+            <div class="sidebar-header">
+                <h1 class="logo">融資支援工房</h1>
+                <span class="logo-sub">事業計画書 & 資金繰り表</span>
+            </div>
+            <div class="nav-list">
+                <a class="nav-item active" data-step="1" onclick="showStep(1)">
+                    <span class="nav-icon">📥</span> 1. 決算データ入力
+                </a>
+                <a class="nav-item" data-step="2" onclick="showStep(2)">
+                    <span class="nav-icon">📝</span> 2. 数値の確認・修正
+                </a>
+                <a class="nav-item" data-step="3" onclick="showStep(3)">
+                    <span class="nav-icon">📊</span> 3. 財務スコア成績表
+                </a>
+                <a class="nav-item" data-step="4" onclick="showStep(4)">
+                    <span class="nav-icon">💰</span> 4. 資金繰り表
+                </a>
+                <a class="nav-item" data-step="5" onclick="showStep(5)">
+                    <span class="nav-icon">📄</span> 5. 事業計画書
+                </a>
+                <a class="nav-item" href="finance.html" style="border-top:1px solid rgba(255,255,255,0.1);margin-top:8px;padding-top:14px;">
+                    <span class="nav-icon">📈</span> 経営分析工房 ↗
+                </a>
+                <a class="nav-item" href="index.html">
+                    <span class="nav-icon">📎</span> PDF工房へ ↗
+                </a>
+            </div>
+            <div class="sidebar-footer">
+                <span>ローカル動作</span>
+                <span>データは外部送信されません</span>
+            </div>
+        </nav>
+
+        <main class="main-content">
+            <!-- ============ Step 1: 決算データ入力 ============ -->
+            <section id="step-1" class="step active">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📥</span> 決算データ入力</h2>
+                    <span class="page-desc">決算書エクセルをドロップ、または手入力で開始</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">基本情報</h3>
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label>会社名</label>
+                            <input type="text" id="companyName" placeholder="株式会社サンプル">
+                        </div>
+                        <div class="form-field">
+                            <label>決算期(当期)</label>
+                            <input type="month" id="fiscalMonth">
+                        </div>
+                        <div class="form-field">
+                            <label>業種</label>
+                            <select id="industry">
+                                <option value="製造業">製造業</option>
+                                <option value="建設業">建設業</option>
+                                <option value="卸売業">卸売業</option>
+                                <option value="小売業">小売業</option>
+                                <option value="飲食業">飲食業</option>
+                                <option value="サービス業" selected>サービス業</option>
+                                <option value="運輸業">運輸業</option>
+                                <option value="不動産業">不動産業</option>
+                                <option value="医療・福祉">医療・福祉</option>
+                                <option value="IT・情報通信">IT・情報通信</option>
+                                <option value="その他">その他</option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label>金額単位(入力値の単位)</label>
+                            <select id="unitSelect">
+                                <option value="1">円</option>
+                                <option value="1000" selected>千円</option>
+                                <option value="1000000">百万円</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">決算書エクセルの取り込み</h3>
+                    <p class="hint-text">
+                        専用テンプレートに転記してアップロードすると確実に読み取れます。
+                        一般的な決算書エクセル(A列に科目名・右隣に金額)もラベルの自動照合で読み取りを試みます。
+                    </p>
+                    <div class="btn-row" style="margin-bottom:14px;">
+                        <button class="btn btn-secondary" onclick="downloadTemplate()">📄 入力テンプレートをダウンロード(.xlsx)</button>
+                    </div>
+                    <div id="dropZone" class="drop-zone">
+                        <div class="drop-icon">📂</div>
+                        <p class="drop-main">ここに決算書エクセル(.xlsx / .xls / .csv)をドロップ</p>
+                        <p class="drop-sub">またはクリックしてファイルを選択</p>
+                        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
+                    </div>
+                    <div id="parseResult" class="parse-result" hidden></div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">エクセルを使わない場合</h3>
+                    <p class="hint-text">「2. 数値の確認・修正」で決算書の数値を直接入力できます。前期分は空欄でも分析可能です(成長性評価は除外されます)。</p>
+                    <div class="btn-row">
+                        <button class="btn btn-primary" onclick="showStep(2)">✏️ 手入力に進む</button>
+                        <button class="btn btn-secondary" onclick="loadSampleData()">🧪 サンプルデータで試す</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============ Step 2: 数値の確認・修正 ============ -->
+            <section id="step-2" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📝</span> 数値の確認・修正</h2>
+                    <span class="page-desc">単位:<span class="unit-label">千円</span>(基本情報の単位設定で換算されます)</span>
+                </div>
+
+                <div id="inputTables"></div>
+
+                <div class="content-card">
+                    <div id="balanceCheck" class="balance-check"></div>
+                    <div class="btn-row">
+                        <button class="btn btn-primary btn-lg" onclick="runAnalysis()">📊 財務スコアを算定する</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============ Step 3: 財務スコア成績表 ============ -->
+            <section id="step-3" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📊</span> 財務スコア成績表</h2>
+                    <span class="page-desc">金融機関の信用格付けの目線による簡易スコアリング</span>
+                </div>
+
+                <div id="scoreEmpty" class="content-card empty-state">
+                    <p>まだ分析結果がありません。「2. 数値の確認・修正」で決算数値を入力し、「財務スコアを算定する」を押してください。</p>
+                </div>
+
+                <div id="scoreBody" hidden>
+                    <div class="score-hero content-card">
+                        <div class="score-circle-wrap">
+                            <div class="score-circle" id="scoreCircle">
+                                <span class="score-value" id="scoreValue">-</span>
+                                <span class="score-max">/100点</span>
+                            </div>
+                            <div class="score-rank-badge" id="rankBadge">-</div>
+                        </div>
+                        <div class="score-summary">
+                            <h3 id="rankTitle">-</h3>
+                            <p id="rankDesc">-</p>
+                            <div class="score-cat-bars" id="catBars"></div>
+                        </div>
+                        <div class="radar-wrap">
+                            <canvas id="radarChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="content-card">
+                        <h3 class="card-section-title">指標別評価(銀行目線)</h3>
+                        <div class="table-scroll">
+                            <table class="metric-table" id="metricTable"></table>
+                        </div>
+                    </div>
+
+                    <div class="content-card">
+                        <h3 class="card-section-title">総合講評</h3>
+                        <div id="overallComment" class="comment-box"></div>
+                    </div>
+
+                    <div class="content-card">
+                        <div class="btn-row">
+                            <button class="btn btn-primary" onclick="showStep(4)">💰 資金繰り表を作成する →</button>
+                            <button class="btn btn-secondary" onclick="exportExcel()">⬇️ 分析結果をエクセル出力</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============ Step 4: 資金繰り表 ============ -->
+            <section id="step-4" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">💰</span> 資金繰り表(12ヶ月予定)</h2>
+                    <span class="page-desc">決算数値から前提を自動セット。前提を調整して再計算できます</span>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">前提条件</h3>
+                    <div class="form-grid" id="cfAssumptions"></div>
+                    <div class="btn-row">
+                        <button class="btn btn-primary" onclick="buildCashflow()">🔄 資金繰り表を再計算</button>
+                        <button class="btn btn-secondary" onclick="buildCashflow(true)">↺ 売上計画行を基準月商でリセット</button>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <h3 class="card-section-title">月次資金繰り表 <span class="unit-note">(単位:千円)</span></h3>
+                    <p class="hint-text">「売上計画」の行は月ごとに直接編集できます(編集後は自動で再計算されます)。</p>
+                    <div class="table-scroll">
+                        <table class="cf-table" id="cfTable"></table>
+                    </div>
+                    <div id="cfWarning" class="cf-warning" hidden></div>
+                    <div class="btn-row" style="margin-top:14px;">
+                        <button class="btn btn-primary" onclick="showStep(5)">📄 事業計画書を作成する →</button>
+                        <button class="btn btn-secondary" onclick="exportExcel()">⬇️ エクセル出力</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============ Step 5: 事業計画書 ============ -->
+            <section id="step-5" class="step">
+                <div class="page-title-row">
+                    <h2 class="page-title"><span class="title-icon">📄</span> 事業計画書(金融機関提出用)</h2>
+                    <span class="page-desc">入力内容とスコアから計画書ドラフトを自動生成</span>
+                </div>
+
+                <div class="content-card no-print">
+                    <h3 class="card-section-title">企業情報・調達計画</h3>
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label>代表者名</label>
+                            <input type="text" id="repName" placeholder="山田 太郎">
+                        </div>
+                        <div class="form-field">
+                            <label>設立年</label>
+                            <input type="number" id="foundedYear" placeholder="2010" min="1900" max="2100">
+                        </div>
+                        <div class="form-field">
+                            <label>従業員数</label>
+                            <input type="number" id="employees" placeholder="10" min="0">
+                        </div>
+                        <div class="form-field">
+                            <label>希望調達額(千円)</label>
+                            <input type="number" id="loanAmount" placeholder="10000" min="0">
+                        </div>
+                        <div class="form-field">
+                            <label>借入期間(年)</label>
+                            <input type="number" id="loanYears" value="7" min="1" max="35">
+                        </div>
+                        <div class="form-field">
+                            <label>資金使途</label>
+                            <select id="loanUse">
+                                <option value="運転資金">運転資金</option>
+                                <option value="設備資金">設備資金</option>
+                                <option value="運転資金・設備資金">運転資金・設備資金</option>
+                            </select>
+                        </div>
+                        <div class="form-field form-field-wide">
+                            <label>事業内容</label>
+                            <textarea id="bizDesc" rows="2" placeholder="主な事業内容、商品・サービス、主要取引先など"></textarea>
+                        </div>
+                        <div class="form-field form-field-wide">
+                            <label>自社の強み</label>
+                            <textarea id="strengths" rows="2" placeholder="技術力、顧客基盤、立地、人材など"></textarea>
+                        </div>
+                        <div class="form-field form-field-wide">
+                            <label>資金使途の詳細</label>
+                            <textarea id="loanUseDetail" rows="2" placeholder="例:仕入資金として○○千円、○○設備の導入資金として○○千円"></textarea>
+                        </div>
+                    </div>
+                    <h3 class="card-section-title" style="margin-top:18px;">数値計画の前提(5カ年)</h3>
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label>売上成長率(年率%)</label>
+                            <input type="number" id="salesGrowth" value="3" step="0.5">
+                        </div>
+                        <div class="form-field">
+                            <label>原価率の年次改善(pt/年)</label>
+                            <input type="number" id="cogsImprove" value="0" step="0.1">
+                        </div>
+                        <div class="form-field">
+                            <label>販管費増加率(年率%)</label>
+                            <input type="number" id="sgaGrowth" value="1" step="0.5">
+                        </div>
+                        <div class="form-field">
+                            <label>実効税率(%)</label>
+                            <input type="number" id="taxRate" value="30" min="0" max="60">
+                        </div>
+                    </div>
+                    <div class="btn-row">
+                        <button class="btn btn-primary" onclick="buildPlan()">🔄 計画書を生成・更新</button>
+                        <button class="btn btn-secondary" onclick="window.print()">🖨️ 印刷 / PDF保存</button>
+                        <button class="btn btn-secondary" onclick="exportExcel()">⬇️ エクセル出力(分析+計画+資金繰り)</button>
+                    </div>
+                </div>
+
+                <div id="planDoc" class="doc-area"></div>
+            </section>
+        </main>
+    </div>
+
+    <script src="loan.js"></script>
+</body>
+</html>
