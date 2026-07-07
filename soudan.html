@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>相談アーカイブ工房 - 税務相談 蓄積・検索データベース</title>
+    <link rel="stylesheet" href="soudan.css">
+</head>
+<body>
+    <div class="app-container">
+        <nav class="sidebar">
+            <div class="sidebar-header">
+                <h1 class="logo">相談アーカイブ工房</h1>
+                <span class="logo-sub">税務相談 蓄積・検索データベース</span>
+            </div>
+            <div class="nav-list">
+                <a class="nav-item active" id="navAll" onclick="setCategoryFilter(null)">
+                    <span class="nav-icon">📚</span> すべての相談
+                    <span class="nav-count" id="countAll">0</span>
+                </a>
+                <a class="nav-item" id="navFav" onclick="setFavoriteFilter()">
+                    <span class="nav-icon">⭐</span> よく使う相談
+                    <span class="nav-count" id="countFav">0</span>
+                </a>
+                <div class="nav-label">税目で絞り込み</div>
+                <div id="navCategories"></div>
+                <div class="nav-label">データ管理</div>
+                <a class="nav-item nav-sub" onclick="exportJSON()">
+                    <span class="nav-icon">⬇️</span> JSONバックアップ
+                </a>
+                <a class="nav-item nav-sub" onclick="exportCSV()">
+                    <span class="nav-icon">📄</span> CSVエクスポート
+                </a>
+                <a class="nav-item nav-sub" onclick="document.getElementById('importFileInput').click()">
+                    <span class="nav-icon">⬆️</span> インポート（統合）
+                </a>
+                <input type="file" id="importFileInput" accept=".json" style="display:none" onchange="importJSON(event)">
+                <a class="nav-item nav-ext" href="index.html">
+                    <span class="nav-icon">📎</span> PDF工房へ ↗
+                </a>
+                <a class="nav-item nav-ext2" href="finance.html">
+                    <span class="nav-icon">📊</span> 経営分析工房へ ↗
+                </a>
+                <a class="nav-item nav-ext2" href="tax.html">
+                    <span class="nav-icon">✅</span> 申告書チェック工房へ ↗
+                </a>
+            </div>
+            <div class="sidebar-footer">
+                <span>データはこのブラウザ内に保存されます</span>
+                <span>共有はJSONバックアップの受け渡しで</span>
+            </div>
+        </nav>
+
+        <main class="main-content">
+            <div class="page-title-row">
+                <h2 class="page-title"><span class="title-icon">📚</span> <span id="pageTitle">すべての相談</span></h2>
+                <span class="page-desc">過去の税務相談を蓄積し、税目・キーワードで検索できます</span>
+                <button class="btn btn-primary btn-new" onclick="openForm()">＋ 相談を登録</button>
+            </div>
+
+            <!-- 検索ツールバー -->
+            <div class="content-card search-card">
+                <div class="search-row">
+                    <div class="search-box">
+                        <span class="search-icon">🔍</span>
+                        <input type="text" id="searchInput" placeholder="キーワードで検索（例：インボイス 立替金 ／ スペース区切りでAND検索）" oninput="onSearchInput()">
+                        <button class="search-clear" id="searchClear" onclick="clearSearch()" title="検索をクリア">✕</button>
+                    </div>
+                    <select id="sortSelect" class="form-select" onchange="render()">
+                        <option value="dateDesc">相談日が新しい順</option>
+                        <option value="dateAsc">相談日が古い順</option>
+                        <option value="updatedDesc">更新が新しい順</option>
+                        <option value="favFirst">⭐よく使う順</option>
+                    </select>
+                </div>
+                <div class="filter-chips" id="filterChips"></div>
+            </div>
+
+            <div class="result-meta" id="resultMeta"></div>
+
+            <!-- 相談一覧 -->
+            <div id="recordList" class="record-list"></div>
+
+            <!-- 空状態 -->
+            <div id="emptyState" class="empty-state" style="display:none">
+                <div class="empty-icon">🗂️</div>
+                <p class="empty-title" id="emptyTitle">相談がまだ登録されていません</p>
+                <p class="empty-sub" id="emptySub">「＋ 相談を登録」から過去の税務相談を蓄積していきましょう</p>
+                <button class="btn btn-primary" onclick="openForm()">＋ 相談を登録</button>
+            </div>
+        </main>
+    </div>
+
+    <!-- 登録・編集モーダル -->
+    <div class="modal-overlay" id="formModal">
+        <div class="modal-box modal-lg">
+            <div class="modal-header">
+                <h3 id="formTitle">相談を登録</h3>
+                <button class="modal-close" onclick="closeForm()">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label>相談日 <span class="req">必須</span></label>
+                        <input type="date" id="f-date">
+                    </div>
+                    <div class="form-field">
+                        <label>税目 <span class="req">必須</span></label>
+                        <select id="f-category" class="form-select"></select>
+                    </div>
+                    <div class="form-field">
+                        <label>顧問先・相談者</label>
+                        <input type="text" id="f-client" placeholder="例）株式会社〇〇、個人 A様">
+                    </div>
+                    <div class="form-field">
+                        <label>担当者</label>
+                        <input type="text" id="f-staff" placeholder="例）山田">
+                    </div>
+                </div>
+                <div class="form-field mt">
+                    <label>タイトル（相談の要旨） <span class="req">必須</span></label>
+                    <input type="text" id="f-title" placeholder="例）役員社宅の家賃負担割合について">
+                </div>
+                <div class="form-field mt">
+                    <label>相談内容（質問） <span class="req">必須</span></label>
+                    <textarea id="f-question" rows="4" placeholder="顧問先からの質問・相談の内容を記録します"></textarea>
+                </div>
+                <div class="form-field mt">
+                    <label>回答・対応</label>
+                    <textarea id="f-answer" rows="5" placeholder="事務所としての回答・対応内容を記録します"></textarea>
+                </div>
+                <div class="form-field mt">
+                    <label>根拠・参考（条文・通達・URLなど）</label>
+                    <textarea id="f-reference" rows="2" placeholder="例）消費税法30条、消基通11-3-1、国税庁タックスアンサー No.6497"></textarea>
+                </div>
+                <div class="form-grid mt">
+                    <div class="form-field">
+                        <label>タグ（カンマ区切り）</label>
+                        <input type="text" id="f-tags" placeholder="例）インボイス, 経過措置, 免税事業者">
+                    </div>
+                    <div class="form-field fav-field">
+                        <label>&nbsp;</label>
+                        <label class="chk"><input type="checkbox" id="f-favorite"> ⭐ よく使う相談として登録</label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="closeForm()">キャンセル</button>
+                <button class="btn btn-primary" onclick="saveForm()">💾 保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 詳細モーダル -->
+    <div class="modal-overlay" id="detailModal">
+        <div class="modal-box modal-lg">
+            <div class="modal-header">
+                <h3>相談の詳細</h3>
+                <button class="modal-close" onclick="closeDetail()">✕</button>
+            </div>
+            <div class="modal-body" id="detailBody"></div>
+            <div class="modal-actions detail-actions">
+                <button class="btn btn-ghost" onclick="copyAnswer()">📋 回答をコピー</button>
+                <button class="btn btn-ghost" onclick="duplicateRecord()">🗐 複製して登録</button>
+                <span class="spacer"></span>
+                <button class="btn btn-danger-outline" onclick="deleteRecord()">🗑 削除</button>
+                <button class="btn btn-primary" onclick="editRecord()">✏️ 編集</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <script src="soudan.js"></script>
+</body>
+</html>
